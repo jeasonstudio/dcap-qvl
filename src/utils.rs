@@ -161,7 +161,11 @@ pub fn verify_certificate_chain(
     // Parse the CRL
     let crls: Vec<CertRevocationList> = crl_der
         .iter()
-        .map(|der| BorrowedCertRevocationList::from_der(der).map(|crl| crl.into()))
+        .map(|der| {
+            let len = get_asn1_sequence_len(der).unwrap_or(der.len());
+            let trimmed = if len < der.len() { &der[..len] } else { *der };
+            BorrowedCertRevocationList::from_der(trimmed).map(|crl| crl.into())
+        })
         .collect::<Result<Vec<_>, _>>()
         .context("Failed to parse CRL")?;
     let crl_slice = crls.iter().collect::<Vec<_>>();
@@ -190,4 +194,29 @@ pub fn verify_certificate_chain(
         .context("Failed to verify certificate chain")?;
 
     Ok(())
+}
+
+pub fn get_asn1_sequence_len(data: &[u8]) -> Result<usize> {
+    if data.len() < 2 {
+        bail!("Data too short");
+    }
+    if data[0] != 0x30 {
+        bail!("Not a sequence");
+    }
+    let len_byte = data[1];
+    if len_byte < 0x80 {
+        return Ok(2 + len_byte as usize);
+    }
+    let num_bytes = (len_byte & 0x7f) as usize;
+    if num_bytes == 0 || num_bytes > 4 {
+        bail!("Invalid length bytes count");
+    }
+    if data.len() < 2 + num_bytes {
+        bail!("Data too short for length");
+    }
+    let mut len: usize = 0;
+    for i in 0..num_bytes {
+        len = (len << 8) | (data[2 + i] as usize);
+    }
+    Ok(2 + num_bytes + len)
 }

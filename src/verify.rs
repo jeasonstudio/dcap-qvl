@@ -182,7 +182,16 @@ fn verify_impl(
         bail!("TCBInfo expired");
     }
 
-    let crls = [&collateral.root_ca_crl[..], &collateral.pck_crl];
+    let pck_crl_len =
+        utils::get_asn1_sequence_len(&collateral.pck_crl).unwrap_or(collateral.pck_crl.len());
+    let pck_crl = &collateral.pck_crl[..pck_crl_len.min(collateral.pck_crl.len())];
+
+    let root_crl_len = utils::get_asn1_sequence_len(&collateral.root_ca_crl)
+        .unwrap_or(collateral.root_ca_crl.len());
+    let root_ca_crl =
+        &collateral.root_ca_crl[..root_crl_len.min(collateral.root_ca_crl.len())];
+
+    let crls = [root_ca_crl, pck_crl];
     // Because the original rustls-webpki doesn't check the ROOT CA against the CRL, we use our forked webpki to check it
     let now = UnixTime::since_unix_epoch(Duration::from_secs(now_secs));
     dcap_qvl_webpki::check_single_cert_crl(root_ca_der, &crls, now)?;
