@@ -13,6 +13,7 @@ use x509_cert::{
 use crate::quote::Quote;
 use crate::verify::VerifiedReport;
 use crate::QuoteCollateralV3;
+use crate::utils::pem_to_der_crl;
 
 #[cfg(not(feature = "js"))]
 use core::time::Duration;
@@ -48,7 +49,7 @@ impl PcsEndpoints {
     }
 
     fn url_pckcrl(&self) -> String {
-        self.mk_url("sgx", &format!("pckcrl?ca={}&encoding=der", self.ca))
+        self.mk_url("sgx", &format!("pckcrl?ca={}&encoding=pem", self.ca))
     }
 
     fn url_rootcacrl(&self) -> String {
@@ -159,7 +160,14 @@ pub async fn get_collateral_for_fmspc(
     {
         let response = client.get(endpoints.url_pckcrl()).send().await?;
         pck_crl_issuer_chain = get_header(&response, "SGX-PCK-CRL-Issuer-Chain")?;
-        pck_crl = response.bytes().await?.to_vec();
+        let mut crl_data = response.bytes().await?.to_vec();
+        
+        // check if CRL data is in PEM format
+        if crl_data.starts_with(b"-----BEGIN") {
+            crl_data = pem_to_der_crl(&crl_data)?;
+        }
+        
+        pck_crl = crl_data;
     };
 
     let tcb_info_issuer_chain;

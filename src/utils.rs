@@ -191,3 +191,29 @@ pub fn verify_certificate_chain(
 
     Ok(())
 }
+
+/// Converts a PEM-encoded CRL to DER format
+/// 
+/// # Arguments
+/// * `pem_data` - The PEM-encoded CRL data as bytes
+/// 
+/// # Returns
+/// * `Ok(Vec<u8>)` - The DER-encoded CRL data
+/// * `Err(_)`` - If the conversion fails
+pub fn pem_to_der_crl(pem_data: &[u8]) -> Result<Vec<u8>> {
+    // Parse the PEM data
+    let pem_items = pem::parse_many(pem_data).context("Failed to parse PEM data")?;
+    
+    // Find the CRL item (should be the first one if it's a single CRL)
+    let crl_item = pem_items
+        .first()
+        .context("No PEM items found")?;
+    
+    // Check that it's a CRL
+    if crl_item.tag() != "X509 CRL" && crl_item.tag() != "CRL" {
+        bail!("PEM data is not a CRL (found tag: {})", crl_item.tag());
+    }
+    
+    // Return the DER data
+    Ok(crl_item.contents().to_vec())
+}
