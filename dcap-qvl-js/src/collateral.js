@@ -30,7 +30,7 @@ class PcsEndpoints {
     }
 
     urlPckcrl() {
-        return this.mkUrl('sgx', `pckcrl?ca=${this.ca}&encoding=der`);
+        return this.mkUrl('sgx', `pckcrl?ca=${this.ca}&encoding=pem`);
     }
 
     urlRootcacrl() {
@@ -84,7 +84,14 @@ async function getCollateralForFmspc(pccsUrl, fmspc, ca, forSgx) {
             throw new Error(`Failed to fetch PCK CRL: ${response.status}`);
         }
         pckCrlIssuerChain = getHeader(response, 'SGX-PCK-CRL-Issuer-Chain');
-        pckCrl = Buffer.from(await response.arrayBuffer());
+        let crlData = Buffer.from(await response.arrayBuffer());
+        
+        // Check if CRL data is in PEM format
+        if (crlData.slice(0, 11).toString('utf-8').startsWith('-----BEGIN')) {
+            crlData = utils.pemToDerCrl(crlData);
+        }
+        
+        pckCrl = crlData;
     }
 
     // Fetch TCB Info

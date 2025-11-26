@@ -322,6 +322,28 @@ function checkCrlRevocation(certDer, crlDers) {
     }
 }
 
+// Convert PEM-encoded CRL to DER format
+function pemToDerCrl(pemData) {
+    if (typeof pemData === 'string') {
+        pemData = Buffer.from(pemData, 'utf-8');
+    } else if (pemData instanceof Uint8Array) {
+        pemData = Buffer.from(pemData);
+    }
+
+    const pemStr = pemData.toString('utf-8');
+    
+    // Match CRL PEM block (supports both "X509 CRL" and "CRL" tags)
+    const crlRegex = /-----BEGIN (X509 CRL|CRL)-----\r?\n?([A-Za-z0-9+\/=\r\n]+)\r?\n?-----END (X509 CRL|CRL)-----/;
+    const match = crlRegex.exec(pemStr);
+    
+    if (!match) {
+        throw new Error('PEM data is not a CRL');
+    }
+    
+    const base64Crl = match[2].replace(/\r?\n/g, '');
+    return Buffer.from(base64Crl, 'base64');
+}
+
 // Extract CRL distribution point URL from certificate
 function extractCrlUrl(certDer) {
     try {
@@ -365,6 +387,7 @@ module.exports = {
     verifyCertificateChain,
     extractCrlUrl,
     derToPem,
+    pemToDerCrl,
     Certificate,
     CertificateList,
 };

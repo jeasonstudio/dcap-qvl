@@ -97,18 +97,92 @@ function getCa(quote) {
     }
 }
 
+// OID to attribute name mapping for Distinguished Name
+const DN_OID_MAP = {
+    '2.5.4.3': 'CN',   // Common Name
+    '2.5.4.6': 'C',    // Country
+    '2.5.4.7': 'L',    // Locality
+    '2.5.4.8': 'ST',   // State/Province
+    '2.5.4.10': 'O',   // Organization
+    '2.5.4.11': 'OU',  // Organizational Unit
+};
+
+// ASN.1 definitions for parsing Distinguished Name
+const AttributeTypeAndValue = asn1.define('AttributeTypeAndValue', function () {
+    this.seq().obj(
+        this.key('type').objid(),
+        this.key('value').any()
+    );
+});
+
+const RelativeDistinguishedName = asn1.define('RelativeDistinguishedName', function () {
+    this.setof(AttributeTypeAndValue);
+});
+
+const RDNSequence = asn1.define('RDNSequence', function () {
+    this.seqof(RelativeDistinguishedName);
+});
+
 // Format X.509 Distinguished Name to string
 function formatDistinguishedName(name) {
-    // The 'name' is an ASN.1 encoded RDNSequence
-    // For simplicity, we'll decode it as a buffer and convert to string
-    // In production, you'd want to properly parse the RDNSequence structure
+    try {
+        // Encode the name object back to DER format
+        const AnyWrapper = asn1.define('AnyWrapper', function () {
+            this.any();
+        });
+        const derBuffer = AnyWrapper.encode(name, 'der');
 
-    const DistinguishedName = asn1.define('DistinguishedName', function () {
-        this.any();
-    });
+        // Decode as RDNSequence
+        const rdnSequence = RDNSequence.decode(derBuffer, 'der');
 
-    const encoded = DistinguishedName.encode(name, 'der');
-    return encoded.toString('hex'); // Simple hex representation for matching
+        const parts = [];
+        for (const rdn of rdnSequence) {
+            for (const atv of rdn) {
+                const oidStr = atv.type.join('.');
+                const attrName = DN_OID_MAP[oidStr] || oidStr;
+
+                // Extract string value from the ANY field
+                let value = '';
+                if (Buffer.isBuffer(atv.value)) {
+                    // If it's already a buffer, try to decode it
+                    // The value is typically a PrintableString or UTF8String
+                    // Skip the tag and length bytes to get the actual string
+                    if (atv.value.length > 2) {
+                        const tag = atv.value[0];
+                        const len = atv.value[1];
+                        if (len <= atv.value.length - 2) {
+                            value = atv.value.slice(2, 2 + len).toString('utf-8');
+                        } else {
+                            value = atv.value.toString('utf-8');
+                        }
+                    } else {
+                        value = atv.value.toString('utf-8');
+                    }
+                } else if (typeof atv.value === 'string') {
+                    value = atv.value;
+                } else if (atv.value && atv.value.toString) {
+                    value = atv.value.toString('utf-8');
+                }
+
+                parts.push(`${attrName}=${value}`);
+            }
+        }
+
+        return parts.join(', ');
+    } catch (e) {
+        // Fallback: try to extract readable strings from raw buffer
+        try {
+            const AnyWrapper = asn1.define('AnyWrapper', function () {
+                this.any();
+            });
+            const derBuffer = AnyWrapper.encode(name, 'der');
+            // Extract ASCII printable characters
+            const str = derBuffer.toString('utf-8').replace(/[^\x20-\x7E]/g, ' ');
+            return str;
+        } catch (e2) {
+            return '';
+        }
+    }
 }
 
 // Get FMSPC from quote
